@@ -421,6 +421,20 @@ html[data-campo],html[data-campo] body{overflow:auto!important;height:auto!impor
 .cp-nv-sug{display:none;margin-top:8px;padding:10px 12px;background:var(--accent-soft);
   border-left:3px solid var(--accent);border-radius:8px;font-size:13px;color:var(--text2)}
 .cp-nv-sug b{color:var(--accent)}
+/* v168 - foto al crear la actividad */
+.nv-fotos{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;min-height:86px;align-items:center}
+.nv-th{position:relative;width:86px;height:86px;border-radius:10px;overflow:hidden;
+  border:1.5px solid var(--border2);background:var(--bg3)}
+.nv-th img{width:100%;height:100%;object-fit:cover;display:block}
+.nv-th button{position:absolute;top:3px;right:3px;width:22px;height:22px;border:0;border-radius:50%;
+  background:rgba(0,0,0,.65);color:#fff;font-size:15px;line-height:1;cursor:pointer;padding:0}
+.nv-sinfoto{font-size:13px;color:var(--text2);opacity:.75;padding:4px 2px}
+.nv-fbtns{display:grid;grid-template-columns:1.4fr 1fr;gap:9px;margin-top:8px}
+.nv-fb{padding:13px 10px;border-radius:12px;border:1.5px solid var(--border2);
+  background:var(--bg3);color:var(--text);font-family:var(--font);font-size:15px;font-weight:600;cursor:pointer}
+.nv-fb-cam{background:var(--accent);border-color:var(--accent);color:#fff}
+.nv-op{font-weight:400;opacity:.65;font-size:12px}
+.nv-op2{font-size:12px;color:var(--text2);opacity:.75;margin-top:6px;line-height:1.4}
 .cp-nv-btns{display:grid;grid-template-columns:1fr 1.6fr;gap:9px;margin-top:22px}
 .cp-nv-btns button{padding:16px;border-radius:12px;font-family:var(--font);font-size:15px;
   font-weight:700;cursor:pointer;border:0}
@@ -1441,7 +1455,7 @@ button.hj-cuadro{cursor:pointer;min-height:84px}
 <input type="file" id="bitac-file-input" accept="image/*" style="display:none" onchange="_handleBitacFotoFile(this)">
 
 <script>
-const APP_VERSION='20261119_163';
+const APP_VERSION='20261214_168';
 /* Modulos tapados (fase 1 de simplificacion, sep-2026): el codigo sigue ahi,
    pero no aparecen en ninguna barra ni se pueden abrir. Para devolver uno,
    ponerlo en false y publicar. */
@@ -35359,32 +35373,98 @@ function sugerirResponsable(texto){
 }
 
 // ── Alta de actividad desde el modo campo ──────────────
+/* v168 · Nueva actividad en obra — rehecho 14-dic-2026 a pedido de Gerencia.
+   Lo de antes pedia descripcion, area, contratista y una fecha OBLIGATORIA, y
+   no dejaba tomar foto. Quien esta parado frente al problema primero ve algo:
+   por eso la foto va de primera. La fecha pasa al final y es opcional, porque
+   una partida sin fecha es mejor que una con fecha inventada que luego sale
+   vencida y ensucia el tablero. El responsable en sitio y el ingeniero se
+   piden aqui para que al cobrar y al verificar se sepa a quien buscar. */
+
 function campoNueva(){
+  S._nvFotos = [];
   var areas=[...new Set((S.acts||[]).map(function(a){return a.area;}).filter(Boolean))].sort();
-  var conts=[...new Set((S.acts||[]).filter(function(a){return a.tipo_personal==='contratista';})
-             .map(function(a){return a.personal_nombre;}).filter(Boolean))].sort();
-  var f=new Date(); f.setDate(f.getDate()+3);
+  var conts=(typeof getContratistasOpts==='function')
+    ? getContratistasOpts()
+    : [...new Set((S.acts||[]).filter(function(a){return a.tipo_personal==='contratista';})
+        .map(function(a){return a.personal_nombre;}).filter(Boolean))].sort()
+        .map(function(c){return {val:c,label:c};});
+  var ings=(typeof getIngOpts==='function')? getIngOpts() : [];
+  var yo=(S.user&&S.user.nombre)||'';
   var host=document.getElementById('campo-root');
   host.insertAdjacentHTML('afterbegin',
     '<div id="cp-nueva" class="cp-nv">'
     +'<div class="cp-nv-box">'
       +'<div class="cp-nv-t">Nueva actividad</div>'
-      +'<label>¿Qué hay que hacer?</label>'
-      +'<textarea id="nv-desc" rows="2" placeholder="Ej: Instalar rejillas de piso de baños" oninput="_nvSugerir()"></textarea>'
+      +'<label>Foto</label>'
+      +'<div id="nv-fotos" class="nv-fotos"></div>'
+      +'<div class="nv-fbtns">'
+        +'<button type="button" class="nv-fb nv-fb-cam" onclick="nvTomarFoto(true)">Tomar foto</button>'
+        +'<button type="button" class="nv-fb" onclick="nvTomarFoto(false)">De la galeria</button>'
+      +'</div>'
+      +'<input id="nv-file" type="file" accept="image/*" style="display:none" onchange="nvFotoElegida(this)">'
+      +'<label>Que hay que hacer</label>'
+      +'<textarea id="nv-desc" rows="2" placeholder="Ej: Instalar rejillas de piso de banos" oninput="_nvSugerir()"></textarea>'
       +'<div id="nv-sug" class="cp-nv-sug"></div>'
-      +'<label>¿Dónde?</label>'
+      +'<label>Donde</label>'
       +'<select id="nv-area">'+areas.map(function(a){return '<option>'+esc(a)+'</option>';}).join('')+'</select>'
-      +'<label>¿Quién lo hace?</label>'
-      +'<select id="nv-resp"><option value="">— elegir —</option>'
-        +conts.map(function(c){return '<option>'+esc(c)+'</option>';}).join('')+'</select>'
-      +'<label>¿Para cuándo?</label>'
-      +'<input id="nv-fecha" type="date" value="'+f.toISOString().slice(0,10)+'">'
+      +'<label>Quien lo hace</label>'
+      +'<select id="nv-resp"><option value="">&mdash; elegir &mdash;</option>'
+        +conts.map(function(c){return '<option value="'+esc(c.val)+'">'+esc(c.label)+'</option>';}).join('')+'</select>'
+      +'<label>Responsable en sitio <span class="nv-op">(opcional)</span></label>'
+      +'<input id="nv-enc" type="text" maxlength="60" autocomplete="off" placeholder="Quien responde por el contratista">'
+      +'<label>Ingeniero que lo supervisa</label>'
+      +'<select id="nv-ing">'
+        +ings.map(function(u){return '<option value="'+esc(u.val)+'"'+(u.val===yo?' selected':'')+'>'+esc(u.label)+'</option>';}).join('')
+      +'</select>'
+      +'<label>Para cuando <span class="nv-op">(opcional)</span></label>'
+      +'<input id="nv-fecha" type="date" value="">'
+      +'<div class="nv-op2">Si la dejas en blanco queda sin fecha y no sale como vencida.</div>'
       +'<div class="cp-nv-btns">'
-        +'<button class="cp-nv-x" onclick="document.getElementById(\'cp-nueva\').remove()">Cancelar</button>'
-        +'<button class="cp-nv-ok" onclick="campoGuardarNueva()">Crear</button>'
+        +'<button class="cp-nv-x" onclick="nvCerrar()">Cancelar</button>'
+        +'<button class="cp-nv-ok" id="nv-ok" onclick="campoGuardarNueva()">Crear</button>'
       +'</div>'
     +'</div></div>');
-  setTimeout(function(){ var d=document.getElementById('nv-desc'); if(d) d.focus(); },100);
+  _nvPintarFotos();
+  setTimeout(function(){ var t=document.getElementById('nv-desc'); if(t) t.focus(); },100);
+}
+
+function nvCerrar(){
+  S._nvFotos=[];
+  var n=document.getElementById('cp-nueva'); if(n) n.remove();
+}
+
+function nvTomarFoto(camara){
+  var inp=document.getElementById('nv-file'); if(!inp) return;
+  if(camara) inp.setAttribute('capture','environment'); else inp.removeAttribute('capture');
+  inp.value='';
+  inp.click();
+}
+
+async function nvFotoElegida(inp){
+  var f=inp.files && inp.files[0]; if(!f) return;
+  try{
+    var data = (typeof compressImagen==='function') ? await compressImagen(f)
+      : await new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(r.result);};r.onerror=rej;r.readAsDataURL(f);});
+    (S._nvFotos=S._nvFotos||[]).push(data);
+    _nvPintarFotos();
+  }catch(e){ showToast('No se pudo leer la foto','err'); }
+}
+
+function nvQuitarFoto(i){
+  (S._nvFotos||[]).splice(i,1);
+  _nvPintarFotos();
+}
+
+function _nvPintarFotos(){
+  var c=document.getElementById('nv-fotos'); if(!c) return;
+  var l=S._nvFotos||[];
+  c.innerHTML = l.length
+    ? l.map(function(d,i){
+        return '<div class="nv-th"><img src="'+d+'">'
+             + '<button type="button" onclick="nvQuitarFoto('+i+')">&times;</button></div>';
+      }).join('')
+    : '<div class="nv-sinfoto">Sin foto todavia</div>';
 }
 
 function _nvSugerir(){
@@ -35394,9 +35474,9 @@ function _nvSugerir(){
   var sel=document.getElementById('nv-resp');
   if(s && sel){
     var existe=[...sel.options].some(function(o){return o.value===s.nombre||o.text===s.nombre;});
-    if(existe){
+    if(existe && !sel.value){
       sel.value=s.nombre;
-      caja.innerHTML='Sugerido por lo que escribiste: <b>'+esc(s.nombre)+'</b>. Cámbialo si no es.';
+      caja.innerHTML='Sugerido por lo que escribiste: <b>'+esc(s.nombre)+'</b>. Cambialo si no es.';
       caja.style.display='block';
       return;
     }
@@ -35408,26 +35488,63 @@ async function campoGuardarNueva(){
   var desc=(document.getElementById('nv-desc').value||'').trim();
   var area=document.getElementById('nv-area').value;
   var resp=document.getElementById('nv-resp').value;
+  var enc =(document.getElementById('nv-enc').value||'').trim();
+  var ing =document.getElementById('nv-ing').value;
   var fecha=document.getElementById('nv-fecha').value;
-  if(!desc){ showToast('Escribe qué hay que hacer','warn'); return; }
-  if(!resp){ showToast('Elige quién lo hace','warn'); return; }
+  if(!desc){ showToast('Escribe que hay que hacer','warn'); return; }
+  if(!resp){ showToast('Elige quien lo hace','warn'); return; }
+  var btn=document.getElementById('nv-ok');
+  if(btn){ btn.disabled=true; btn.textContent='Guardando...'; }
+  var yo=(S.user&&S.user.nombre)||'';
+  var notas='Creada en obra por '+yo+(enc?('. Responsable en sitio: '+enc):'');
   var nueva={
     id: uid(), fecha: today(), tipo:'diaria', area: area,
     descripcion: desc, personal_nombre: resp, tipo_personal:'contratista',
-    ingeniero_nombre: (S.user&&S.user.nombre)||'',
+    ingeniero_nombre: ing||yo,
     porcentaje:0, estado:'pendiente', prioridad:'normal',
-    fecha_fin: fecha, fecha_plan: fecha, foto_pendiente:false,
-    notas:'Creada en obra por '+((S.user&&S.user.nombre)||'')
+    fecha_fin: fecha||'', fecha_plan: fecha||null, foto_pendiente:false,
+    fotos:'', notas: notas
   };
   try{
     await sb('obra_actividades',{method:'POST',prefer:'return=minimal',body:JSON.stringify(nueva)});
-    S.acts.unshift(nueva);
-    logCambio('creado','actividad',nueva.id,desc,'creada desde el celular en '+area);
-    document.getElementById('cp-nueva').remove();
-    showToast('Actividad creada ✓');
-    renderCampo();
-  }catch(e){ showToast('No se pudo crear — revisa la señal','err',5000); }
+  }catch(e){
+    if(btn){ btn.disabled=false; btn.textContent='Crear'; }
+    showToast('No se pudo crear — revisa la senal','err',5000); return;
+  }
+  /* La foto se sube DESPUES de que la partida existe, para que caiga en la
+     carpeta del area y amarrada a su id. Si la subida falla, la partida ya
+     quedo creada: se avisa y se marca la foto como pendiente. */
+  var fotos=S._nvFotos||[];
+  if(fotos.length){
+    if(btn) btn.textContent='Subiendo foto...';
+    var urls=[];
+    for(var k=0;k<fotos.length;k++){
+      try{
+        var u=await _subirFotoData(fotos[k], area, nueva.id);
+        if(u) urls.push(u+'::'+yo);
+      }catch(e){}
+    }
+    if(urls.length){
+      nueva.fotos=urls.join('|');
+      try{ await sb('obra_actividades?id=eq.'+nueva.id,{method:'PATCH',
+        body:JSON.stringify({fotos:nueva.fotos})}); }catch(e){}
+    }
+    if(urls.length<fotos.length){
+      nueva.foto_pendiente=true;
+      try{ await sb('obra_actividades?id=eq.'+nueva.id,{method:'PATCH',
+        body:JSON.stringify({foto_pendiente:true})}); }catch(e){}
+      showToast('Creada, pero una foto no subio','warn',5000);
+    }
+  }
+  S.acts.unshift(nueva);
+  logCambio('creado','actividad',nueva.id,desc,
+    'creada desde el celular en '+area+(fotos.length?(' con '+fotos.length+' foto(s)'):'')+
+    (enc?('. Responsable en sitio: '+enc):''));
+  nvCerrar();
+  showToast('Actividad creada ✓');
+  renderCampo();
 }
+
 
 // ══════════════════════════════════════════════════════════════
 // REPORTE DE ACTIVIDADES — general, por área o por contratista
