@@ -440,6 +440,7 @@ html[data-campo],html[data-campo] body{overflow:auto!important;height:auto!impor
   font-weight:700;cursor:pointer;border:0}
 .cp-nv-x{background:var(--bg3);color:var(--text2);border:1.5px solid var(--border2)!important}
 .cp-nv-ok{background:var(--green);color:#fff}
+.nv-largo{margin-top:16px;text-align:center;font-size:12.5px;color:var(--text3);text-decoration:underline;cursor:pointer;padding:6px}
 .cp-full{display:block;width:100%;margin-top:26px;padding:14px;border-radius:12px;background:transparent;border:1.5px solid var(--border2);color:var(--text2);font-family:var(--font);font-size:14px;font-weight:650;cursor:pointer}
 .cp-pie{text-align:center;font-size:12px;color:var(--text3);margin-top:28px;line-height:1.6}
 
@@ -1455,7 +1456,7 @@ button.hj-cuadro{cursor:pointer;min-height:84px}
 <input type="file" id="bitac-file-input" accept="image/*" style="display:none" onchange="_handleBitacFotoFile(this)">
 
 <script>
-const APP_VERSION='20261214_168';
+const APP_VERSION='20261214_169';
 /* Modulos tapados (fase 1 de simplificacion, sep-2026): el codigo sigue ahi,
    pero no aparecen en ninguna barra ni se pueden abrir. Para devolver uno,
    ponerlo en false y publicar. */
@@ -3536,8 +3537,8 @@ function updateUserUI(){
 
 // ── FAB ───────────────────────────────────────────────
 const FAB_ACTIONS={
-  hoy:    ()=>requireEdit(showAddActSmart),
-  obra:   ()=>requireEdit(showAddActSmart),
+  hoy:    ()=>requireEdit(function(){campoNueva();}),
+  obra:   ()=>requireEdit(function(){campoNueva();}),
   equipo: ()=>{
     if(S.equipoVista==='penalidades') requireEdit(showAddPen);
     else if(S.equipoVista==='personal') requireEdit(showAddPersonalChoice);
@@ -8820,11 +8821,7 @@ function renderActsPorApto(){
 }
 function aptoNuevaTarea(){
   if(!canEdit())return;
-  showAddActPropio(undefined);
-  setTimeout(function(){
-    var sel=document.getElementById('a-area-single');
-    if(sel&&S.aptoSel){ sel.value=S.aptoSel; if(typeof addUbicacion==='function'){ try{addUbicacion();}catch(e){} } }
-  },80);
+  campoNueva(S.aptoSel||'');
 }
 
 // ── AGRUPADOR ELEGIBLE (recuerda el último usado) ──────────────
@@ -35381,7 +35378,8 @@ function sugerirResponsable(texto){
    vencida y ensucia el tablero. El responsable en sitio y el ingeniero se
    piden aqui para que al cobrar y al verificar se sepa a quien buscar. */
 
-function campoNueva(){
+function campoNueva(areaPre){
+  if(document.getElementById('cp-nueva')) return;
   S._nvFotos = [];
   var areas=[...new Set((S.acts||[]).map(function(a){return a.area;}).filter(Boolean))].sort();
   var conts=(typeof getContratistasOpts==='function')
@@ -35391,7 +35389,7 @@ function campoNueva(){
         .map(function(c){return {val:c,label:c};});
   var ings=(typeof getIngOpts==='function')? getIngOpts() : [];
   var yo=(S.user&&S.user.nombre)||'';
-  var host=document.getElementById('campo-root');
+  var host=document.getElementById('campo-root') || document.body;
   host.insertAdjacentHTML('afterbegin',
     '<div id="cp-nueva" class="cp-nv">'
     +'<div class="cp-nv-box">'
@@ -35424,9 +35422,27 @@ function campoNueva(){
         +'<button class="cp-nv-x" onclick="nvCerrar()">Cancelar</button>'
         +'<button class="cp-nv-ok" id="nv-ok" onclick="campoGuardarNueva()">Crear</button>'
       +'</div>'
+      +'<div class="nv-largo" onclick="nvFormularioLargo()">Necesito el formulario completo (plan, cantidades, predecesoras)</div>'
     +'</div></div>');
   _nvPintarFotos();
+  var _ar=areaPre||(S.aptoSel||'');
+  if(_ar){ var _s=document.getElementById('nv-area');
+    if(_s && [].some.call(_s.options,function(o){return o.value===_ar||o.text===_ar;})) _s.value=_ar; }
   setTimeout(function(){ var t=document.getElementById('nv-desc'); if(t) t.focus(); },100);
+}
+
+/* v169 - El formulario nuevo es ahora la puerta principal: el boton + de Hoy
+   y de Obra, y el de cada apartamento, abren este. El formulario largo de
+   antes sigue ahi, por el enlace de abajo, para lo que necesite plan,
+   cantidades o predecesoras. */
+function nvFormularioLargo(){
+  nvCerrar();
+  try{ if(typeof showAddActSmart==='function') showAddActSmart(); }catch(e){}
+}
+function _nvRepintar(){
+  if(document.documentElement.getAttribute('data-campo')==='1'
+     && document.getElementById('campo-root')){ renderCampo(); return; }
+  try{ renderAll(); }catch(e){}
 }
 
 function nvCerrar(){
@@ -35542,7 +35558,7 @@ async function campoGuardarNueva(){
     (enc?('. Responsable en sitio: '+enc):''));
   nvCerrar();
   showToast('Actividad creada ✓');
-  renderCampo();
+  _nvRepintar();
 }
 
 
