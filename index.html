@@ -1456,7 +1456,7 @@ button.hj-cuadro{cursor:pointer;min-height:84px}
 <input type="file" id="bitac-file-input" accept="image/*" style="display:none" onchange="_handleBitacFotoFile(this)">
 
 <script>
-const APP_VERSION='20261215_171';
+const APP_VERSION='20261215_172';
 /* Modulos tapados (fase 1 de simplificacion, sep-2026): el codigo sigue ahi,
    pero no aparecen en ninguna barra ni se pueden abrir. Para devolver uno,
    ponerlo en false y publicar. */
@@ -4600,203 +4600,6 @@ function _torreOtras(D, caja, fuente){
 }
 
 /* ═════════════════════════════════════════════════════════════════
-   CODIGO QR
-
-   Para que la hoja impresa se pueda escanear en obra y abra la partida
-   en el app. Va aqui dentro, sin libreria de afuera: la hoja tiene que
-   armarse igual cuando la obra no tiene senal.
-   ═════════════════════════════════════════════════════════════════ */
-/* Codificador QR, modo byte, nivel M, versiones 1-10. */
-var QRmini=(function(){
-  var EXP=[],LOG=[];
-  (function(){var x=1;for(var i=0;i<255;i++){EXP[i]=x;LOG[x]=i;x<<=1;if(x&256)x^=285;}
-    for(var i=255;i<512;i++)EXP[i]=EXP[i-255];})();
-  function mul(a,b){ return (a===0||b===0)?0:EXP[LOG[a]+LOG[b]]; }
-  function genPoly(n){ var p=[1];
-    for(var i=0;i<n;i++){ var q=[]; for(var j=0;j<=p.length;j++){
-      var v=0; if(j<p.length)v^=p[j]; if(j>0)v^=mul(p[j-1],EXP[i]); q[j]=v; } p=q; }
-    return p; }
-  function rs(data,n){ var g=genPoly(n), r=data.slice().concat(new Array(n).fill(0));
-    for(var i=0;i<data.length;i++){ var c=r[i]; if(!c) continue;
-      for(var j=0;j<g.length;j++) r[i+j]^=mul(g[j],c); }
-    return r.slice(data.length); }
-
-  /* version: [capacidad bytes M, ec por bloque, [ [nBloques, dataPorBloque], ... ] ] */
-  var V={
-   1:[14,10,[[1,16]]], 2:[26,16,[[1,28]]], 3:[42,26,[[1,44]]],
-   4:[62,18,[[2,32]]], 5:[84,24,[[2,43]]], 6:[106,16,[[4,27]]],
-   7:[122,18,[[4,31]]], 8:[152,22,[[2,38],[2,39]]],
-   9:[180,22,[[3,36],[2,37]]], 10:[213,26,[[4,43],[1,44]]]};
-  var ALIN={1:[],2:[6,18],3:[6,22],4:[6,26],5:[6,30],6:[6,34],
-            7:[6,22,38],8:[6,24,42],9:[6,26,46],10:[6,28,50]};
-
-  function bits(val,len,out){ for(var i=len-1;i>=0;i--) out.push((val>>i)&1); }
-
-  function codewords(txt,ver){
-    var by=[]; for(var i=0;i<txt.length;i++){ var c=txt.charCodeAt(i);
-      if(c<128) by.push(c); else { var e=unescape(encodeURIComponent(txt.charAt(i)));
-        for(var k=0;k<e.length;k++) by.push(e.charCodeAt(k)); } }
-    var b=[]; bits(4,4,b); bits(by.length, ver<10?8:16, b);
-    by.forEach(function(v){ bits(v,8,b); });
-    var tot=0; V[ver][2].forEach(function(g){ tot+=g[0]*g[1]; });
-    var cap=tot*8;
-    for(var i=0;i<4 && b.length<cap;i++) b.push(0);
-    while(b.length%8) b.push(0);
-    var cw=[]; for(var i=0;i<b.length;i+=8){ var v=0;
-      for(var j=0;j<8;j++) v=(v<<1)|b[i+j]; cw.push(v); }
-    var pad=[236,17],pi=0; while(cw.length<tot) cw.push(pad[pi++%2]);
-    return cw;
-  }
-
-  function entrelazar(cw,ver){
-    var ecN=V[ver][1], grupos=V[ver][2];
-    var bloques=[],ecs=[],p=0;
-    grupos.forEach(function(g){ for(var i=0;i<g[0];i++){
-      var d=cw.slice(p,p+g[1]); p+=g[1]; bloques.push(d); ecs.push(rs(d,ecN)); } });
-    var out=[], maxD=Math.max.apply(null,bloques.map(function(b){return b.length;}));
-    for(var i=0;i<maxD;i++) bloques.forEach(function(b){ if(i<b.length) out.push(b[i]); });
-    for(var i=0;i<ecN;i++) ecs.forEach(function(e){ out.push(e[i]); });
-    return out;
-  }
-
-  function matriz(ver){
-    var n=ver*4+17, m=[], res=[];
-    for(var i=0;i<n;i++){ m.push(new Array(n).fill(null)); res.push(new Array(n).fill(false)); }
-    function fijo(r,c,v){ if(r<0||c<0||r>=n||c>=n) return; m[r][c]=v; res[r][c]=true; }
-    function finder(r,c){ for(var i=-1;i<=7;i++) for(var j=-1;j<=7;j++){
-      var rr=r+i, cc=c+j; if(rr<0||cc<0||rr>=n||cc>=n) continue;
-      var v=(i>=0&&i<=6&&(j===0||j===6))||(j>=0&&j<=6&&(i===0||i===6))||
-            (i>=2&&i<=4&&j>=2&&j<=4);
-      fijo(rr,cc,v?1:0); } }
-    finder(0,0); finder(0,n-7); finder(n-7,0);
-    for(var i=8;i<n-8;i++){ fijo(6,i,i%2===0?1:0); fijo(i,6,i%2===0?1:0); }
-    var A=ALIN[ver];
-    for(var a=0;a<A.length;a++) for(var b=0;b<A.length;b++){
-      var r=A[a], c=A[b];
-      if((r<=7&&c<=7)||(r<=7&&c>=n-8)||(r>=n-8&&c<=7)) continue;
-      for(var i=-2;i<=2;i++) for(var j=-2;j<=2;j++)
-        fijo(r+i,c+j,(Math.max(Math.abs(i),Math.abs(j))!==1)?1:0); }
-    fijo(n-8,8,1);
-    for(var i=0;i<9;i++){ if(m[8][i]===null) fijo(8,i,0); if(m[i][8]===null) fijo(i,8,0); }
-    for(var i=0;i<8;i++){ if(m[8][n-1-i]===null) fijo(8,n-1-i,0); if(m[n-1-i][8]===null) fijo(n-1-i,8,0); }
-    if(ver>=7){ for(var i=0;i<6;i++) for(var j=0;j<3;j++){ fijo(n-11+j,i,0); fijo(i,n-11+j,0); } }
-    return {m:m,res:res,n:n};
-  }
-
-  function poner(M,datos){
-    var n=M.n, m=M.m, res=M.res, bi=0, arriba=true;
-    for(var col=n-1;col>0;col-=2){ if(col===6) col--;
-      for(var k=0;k<n;k++){ var fila=arriba?(n-1-k):k;
-        for(var s=0;s<2;s++){ var c=col-s;
-          if(res[fila][c]) continue;
-          var bit=0;
-          if(bi<datos.length*8) bit=(datos[bi>>3]>>(7-(bi&7)))&1;
-          bi++; m[fila][c]=bit; } }
-      arriba=!arriba; }
-  }
-
-  function mascara(i,r,c){
-    switch(i){ case 0: return (r+c)%2===0; case 1: return r%2===0;
-      case 2: return c%3===0; case 3: return (r+c)%3===0;
-      case 4: return (Math.floor(r/2)+Math.floor(c/3))%2===0;
-      case 5: return (r*c)%2+(r*c)%3===0;
-      case 6: return ((r*c)%2+(r*c)%3)%2===0;
-      default: return ((r+c)%2+(r*c)%3)%2===0; }
-  }
-
-  var FMT=[]; (function(){
-    for(var d=0;d<32;d++){ var v=d<<10;
-      for(var i=4;i>=0;i--) if(v&(1<<(i+10))) v^=0x537<<i;
-      FMT[d]=((d<<10)|v)^0x5412; } })();
-  function fmtBits(ec,msk){ return FMT[(ec<<3)|msk]; }
-  function verBits(v){ var x=v<<12;
-    for(var i=5;i>=0;i--) if(x&(1<<(i+12))) x^=0x1F25<<i;
-    return (v<<12)|x; }
-
-  function ponerFormato(m,n,msk){
-    var f=fmtBits(0,msk); /* 0 = nivel M */
-    var i,b;
-    /* copia vertical, pegada al buscador de arriba a la izquierda */
-    for(i=0;i<15;i++){ b=(f>>i)&1;
-      if(i<6) m[i][8]=b;
-      else if(i<8) m[i+1][8]=b;
-      else m[n-15+i][8]=b; }
-    /* copia horizontal */
-    for(i=0;i<15;i++){ b=(f>>i)&1;
-      if(i<8) m[8][n-i-1]=b;
-      else if(i<9) m[8][15-i]=b;
-      else m[8][14-i]=b; }
-    m[n-8][8]=1;
-  }
-  function ponerVersion(m,n,ver){ if(ver<7) return;
-    var v=verBits(ver);
-    for(var i=0;i<18;i++){ var b=(v>>i)&1, r=Math.floor(i/3), c=i%3;
-      m[r][n-11+c]=b; m[n-11+c][r]=b; }
-  }
-
-  function penal(m,n){
-    var p=0,i,j,k;
-    for(i=0;i<n;i++){ var run=1;
-      for(j=1;j<n;j++){ if(m[i][j]===m[i][j-1]) run++; else { if(run>=5)p+=3+(run-5); run=1; } }
-      if(run>=5)p+=3+(run-5); }
-    for(j=0;j<n;j++){ var run=1;
-      for(i=1;i<n;i++){ if(m[i][j]===m[i-1][j]) run++; else { if(run>=5)p+=3+(run-5); run=1; } }
-      if(run>=5)p+=3+(run-5); }
-    for(i=0;i<n-1;i++) for(j=0;j<n-1;j++){
-      var v=m[i][j]; if(v===m[i][j+1]&&v===m[i+1][j]&&v===m[i+1][j+1]) p+=3; }
-    var pat=[1,0,1,1,1,0,1,0,0,0,0], pat2=[0,0,0,0,1,0,1,1,1,0,1];
-    function busca(linea){ var c=0;
-      for(var s=0;s+11<=linea.length;s++){ var ok1=true,ok2=true;
-        for(var t=0;t<11;t++){ if(linea[s+t]!==pat[t])ok1=false; if(linea[s+t]!==pat2[t])ok2=false; }
-        if(ok1)c++; if(ok2)c++; }
-      return c; }
-    for(i=0;i<n;i++){ var f=[],cl=[];
-      for(j=0;j<n;j++){ f.push(m[i][j]); cl.push(m[j][i]); }
-      p+=40*(busca(f)+busca(cl)); }
-    var osc=0; for(i=0;i<n;i++) for(j=0;j<n;j++) if(m[i][j]) osc++;
-    p+=10*Math.floor(Math.abs(osc*100/(n*n)-50)/5);
-    return p;
-  }
-
-  function generar(txt){
-    var ver=0;
-    for(var v=1;v<=10;v++) if(txt.length<=V[v][0]){ ver=v; break; }
-    if(!ver) throw new Error('texto muy largo para QR');
-    var datos=entrelazar(codewords(txt,ver),ver);
-    /* La mascara se puntua ANTES de escribir el formato y la version, que es
-       como lo hacen los lectores de verdad: con la version escrita, el puntaje
-       elige mascaras que algunos telefonos no leen. */
-    var mejor=null, mejorP=Infinity, mejorMsk=0;
-    for(var msk=0;msk<8;msk++){
-      var M=matriz(ver); poner(M,datos);
-      var n=M.n, m=M.m;
-      for(var r=0;r<n;r++) for(var c=0;c<n;c++)
-        if(!M.res[r][c] && mascara(msk,r,c)) m[r][c]^=1;
-      var p=penal(m,n);
-      if(p<mejorP){ mejorP=p; mejor=m; mejorMsk=msk; }
-    }
-    ponerFormato(mejor,mejor.length,mejorMsk);
-    ponerVersion(mejor,mejor.length,ver);
-    return mejor;
-  }
-
-  /* SVG en blanco y negro, listo para imprimir */
-  function svg(txt,px){
-    var m=generar(txt), n=m.length, q=4, tot=n+q*2;
-    var d='';
-    for(var r=0;r<n;r++){ var c=0; while(c<n){
-      if(m[r][c]){ var ini=c; while(c<n&&m[r][c]) c++;
-        d+='M'+(ini+q)+' '+(r+q)+'h'+(c-ini)+'v1h-'+(c-ini)+'z'; } else c++; } }
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+tot+' '+tot+'" '+
-      'width="'+px+'" height="'+px+'" shape-rendering="crispEdges">'+
-      '<rect width="'+tot+'" height="'+tot+'" fill="#fff"/>'+
-      '<path d="'+d+'" fill="#000"/></svg>';
-  }
-  return {generar:generar, svg:svg};
-})();
-
-
-/* ═════════════════════════════════════════════════════════════════
    EL MOTOR DE REPORTES
 
    Antes habia 13 funciones distintas armando PDFs — 2 661 lineas — y
@@ -4947,16 +4750,28 @@ var Reporte = (function(){
        .replace(/^Seg[uú]n la hoja[^.]*\.\s*/,'');
     return n.length>210 ? n.slice(0,207)+'…' : n;
   }
-  /* El QR lleva a la partida dentro del app: se escanea en obra y se abre
-     la ficha para marcarla. No la marca sola a proposito — un escaneo por
-     error no puede cerrar un trabajo. */
-  function _enlaceAct(id){
-    var base = location.origin + location.pathname;
-    return base + '?a=' + encodeURIComponent(id);
+  /* UN QR POR CONTRATISTA Y UBICACION, como las hojas para pegar: el mismo
+     codigo 'MECCA:<area>|<quien>' que ya lee el escaner del app, y el mismo
+     generador de la v150. Abre Actividades filtrado por ese contratista en
+     ese apartamento. Uno por hoja, no uno por partida: en la mano no se
+     escanean treinta codigos, se escanea el de arriba y se trabaja. */
+  function _qrSvg(texto, px){
+    try{
+      var M=(typeof _qrMatriz==='function') ? _qrMatriz(texto) : null;
+      if(!M) return '';
+      var n=M.length, q=4, tot=n+q*2, p='';
+      for(var r=0;r<n;r++){ var c=0; while(c<n){
+        if(M[r][c]){ var ini=c; while(c<n&&M[r][c]) c++;
+          p+='M'+(ini+q)+' '+(r+q)+'h'+(c-ini)+'v1h-'+(c-ini)+'z'; } else c++; } }
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+tot+' '+tot+'" '+
+        'width="'+px+'" height="'+px+'" shape-rendering="crispEdges">'+
+        '<rect width="'+tot+'" height="'+tot+'" fill="#fff"/>'+
+        '<path d="'+p+'" fill="#000"/></svg>';
+    }catch(e){ return ''; }
   }
-  function _qrDe(id){
-    try{ return QRmini.svg(_enlaceAct(id), 76); }
-    catch(e){ return ''; }
+  function _qrContratista(area, quien){
+    if(!area || !quien) return '';
+    return _qrSvg('MECCA:'+area+'|'+quien, 84);
   }
   function _ficha(a,i){
     var fs=_fotosDe(a);
@@ -4965,12 +4780,8 @@ var Reporte = (function(){
     if(a.prioridad==='alta') marca.push('Prioridad alta');
     if(a.fecha_fin) marca.push('Para el '+a.fecha_fin);
     if(a.unidad && a.cantidad_plan) marca.push(a.cantidad_plan+' '+a.unidad);
-    var qr=_qrDe(a.id);
     return '<div class="rp-f">'+
-      '<div class="rp-f-izq">'+
-        '<div class="rp-f-chk"></div>'+
-        (qr?'<div class="rp-f-qr">'+qr+'<span>Escanear<br>para abrir</span></div>':'')+
-      '</div>'+
+      '<div class="rp-f-chk"></div>'+
       '<div class="rp-f-txt">'+
         '<div class="rp-f-n">'+i+'</div>'+
         '<div class="rp-f-d">'+esc(a.descripcion||'(sin descripción)')+'</div>'+
@@ -4986,17 +4797,33 @@ var Reporte = (function(){
       '</div>'+
     '</div>';
   }
+  /* Para anotar en sitio lo que aparezca y todavia no esta en el app. El
+     ingeniero lo pasa despues. */
+  function _nuevas(desde){
+    var h='<div class="rp-nuevas"><div class="rp-nuevas-t">Actividades nuevas '+
+      '<span>— anótelas aquí y el ingeniero las pasa al app</span></div>';
+    for(var i=0;i<6;i++)
+      h+='<div class="rp-nv"><b>'+(desde+i+1)+'</b><i></i></div>';
+    return h+'</div>';
+  }
   function _hojaObra(c){
     var gs=(c.grupos||[]).filter(function(g){return (g.items||[]).length;});
     if(!gs.length) return '<p class="rp-nada">No hay partidas pendientes con estos filtros.</p>';
+    var area=c.area||'';
     return gs.map(function(g,gi){
+      var qr=_qrContratista(area, g.t);
       var h='<div class="rp-obra'+(gi?' rp-corte':'')+'">'+
         '<div class="rp-obra-cab">'+
-          '<div class="rp-obra-q">'+esc(g.t)+'</div>'+
-          '<div class="rp-obra-n">'+g.items.length+' pendientes'+
-            (c.area?' · '+esc(nomCorto(c.area)):'')+'</div>'+
+          '<div class="rp-obra-tit">'+
+            '<div class="rp-obra-q">'+esc(g.t)+'</div>'+
+            '<div class="rp-obra-n">'+g.items.length+' pendientes'+
+              (area?' · '+esc(nomCorto(area)):'')+'</div>'+
+          '</div>'+
+          (qr?'<div class="rp-obra-qr">'+qr+
+              '<span>Escanéelo con la app:<br>abre esta lista</span></div>':'')+
         '</div>';
       g.items.forEach(function(a,i){ h+=_ficha(a,i+1); });
+      h+=_nuevas(g.items.length);
       h+='<div class="rp-firmas">'+
            '<div>Recibido — '+esc(g.t)+'</div>'+
            '<div>Entregado — '+esc((S.user&&S.user.nombre)||'Bridex')+'</div>'+
@@ -5127,18 +4954,27 @@ var Reporte = (function(){
    /* v170 · hoja de campo con fotos */
    '.rp-obra{margin-top:16px}'+
    '.rp-corte{break-before:page;page-break-before:always;margin-top:0}'+
-   '.rp-obra-cab{display:flex;justify-content:space-between;align-items:baseline;'+
-     'background:#17181a;color:#fff;padding:7px 11px;border-radius:5px 5px 0 0}'+
+   '.rp-obra-cab{display:flex;justify-content:space-between;align-items:center;gap:10px;'+
+     'background:#17181a;color:#fff;padding:8px 11px;border-radius:5px 5px 0 0}'+
+   '.rp-obra-tit{flex:1;min-width:0}'+
    '.rp-obra-q{font-size:14px;font-weight:800;letter-spacing:-.2px}'+
-   '.rp-obra-n{font-size:10px;opacity:.85}'+
+   '.rp-obra-n{font-size:10px;opacity:.85;margin-top:1px}'+
+   '.rp-obra-qr{flex:0 0 auto;display:flex;align-items:center;gap:7px;text-align:right}'+
+   '.rp-obra-qr svg{width:21mm;height:21mm;display:block;background:#fff;'+
+     'padding:1.2mm;border-radius:3px;order:2}'+
+   '.rp-obra-qr span{font-size:7.5px;opacity:.8;line-height:1.3;order:1}'+
+   '.rp-nuevas{border:1px solid #dcdcd8;border-top:none;padding:9px 11px 11px;'+
+     'break-inside:avoid;page-break-inside:avoid}'+
+   '.rp-nuevas-t{font-size:9px;font-weight:700;text-transform:uppercase;'+
+     'letter-spacing:.6px;color:#8a00b8;margin-bottom:7px}'+
+   '.rp-nuevas-t span{font-weight:600;text-transform:none;letter-spacing:0;color:#9a9f9c}'+
+   '.rp-nv{display:flex;align-items:flex-end;gap:7px;margin-bottom:6px}'+
+   '.rp-nv b{font-size:8.5px;color:#9a9f9c;font-weight:700;flex:0 0 13px}'+
+   '.rp-nv i{flex:1;border-bottom:1px solid #dcdcd8;height:14px;display:block}'+
    '.rp-f{display:flex;gap:10px;align-items:flex-start;border:1px solid #dcdcd8;'+
      'border-top:none;padding:9px 11px;break-inside:avoid;page-break-inside:avoid}'+
-   '.rp-f-izq{flex:0 0 21mm;display:flex;flex-direction:column;align-items:center;gap:5px}'+
-   '.rp-f-chk{width:15px;height:15px;border:1.3px solid #17181a;border-radius:3px;'+
-     'margin-top:2px;align-self:flex-start}'+
-   '.rp-f-qr{text-align:center;line-height:1}'+
-   '.rp-f-qr svg{width:19mm;height:19mm;display:block}'+
-   '.rp-f-qr span{font-size:6.5px;color:#9a9f9c;display:block;margin-top:2px;line-height:1.25}'+
+   '.rp-f-chk{flex:0 0 15px;height:15px;border:1.3px solid #17181a;border-radius:3px;'+
+     'margin-top:2px}'+
    '.rp-f-notas{display:flex;align-items:flex-end;flex-wrap:wrap;gap:5px;margin-top:9px}'+
    '.rp-f-notas span{font-size:8.5px;color:#9a9f9c;flex:0 0 auto}'+
    '.rp-f-notas i{flex:1 0 100%;border-bottom:1px solid #dcdcd8;height:13px;display:block}'+
@@ -5159,8 +4995,8 @@ var Reporte = (function(){
      'display:flex;align-items:center;justify-content:center;font-size:9.5px;color:#9a9f9c}'+
    '@media print{body{padding:0}.rp-sec{break-after:avoid}'+
      '.rp-tabla tr{break-inside:avoid}@page{size:A4;margin:14mm 12mm}'+
-     '.rp-f{break-inside:avoid}.rp-obra-cab{-webkit-print-color-adjust:exact;'+
-     'print-color-adjust:exact}}';
+     '.rp-f{break-inside:avoid}.rp-nuevas{break-inside:avoid}'+
+     '.rp-obra-cab{-webkit-print-color-adjust:exact;print-color-adjust:exact}}';
 
   function imprimir(c, nivel){
     var w=window.open('','_blank');
