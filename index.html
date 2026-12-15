@@ -1456,7 +1456,7 @@ button.hj-cuadro{cursor:pointer;min-height:84px}
 <input type="file" id="bitac-file-input" accept="image/*" style="display:none" onchange="_handleBitacFotoFile(this)">
 
 <script>
-const APP_VERSION='20261215_174';
+const APP_VERSION='20261215_175';
 /* Modulos tapados (fase 1 de simplificacion, sep-2026): el codigo sigue ahi,
    pero no aparecen en ninguna barra ni se pueden abrir. Para devolver uno,
    ponerlo en false y publicar. */
@@ -4826,8 +4826,43 @@ var Reporte = (function(){
        titulo, filtros, kpis, y (tabla) o (grupos + cols).          */
   function contexto(){
     if(S.recorrido && S.recorrido.area) return _ctxRecorrido();
-    
+    /* v175 · Antes, parado en un apartamento pero fuera del recorrido, el
+       boton sacaba las 652 actividades del edificio entero. Ahora se mira
+       que apartamento tiene en pantalla, venga de donde venga. */
+    var ap=_aptoEnPantalla();
+    if(ap) return _ctxApto(ap);
     return _ctxActividades();
+  }
+
+  function _aptoEnPantalla(){
+    try{
+      if(S.aptoSel) return S.aptoSel;
+      if(S.torreSel) return S.torreSel;
+      var u=((S.actFiltroAvanzado||{}).ubicaciones)||[];
+      if(u.length===1) return u[0];
+    }catch(e){}
+    return '';
+  }
+
+  /* La hoja de UN apartamento: lo mismo que el recorrido, pero sin depender
+     de que el recorrido este abierto. */
+  function _ctxApto(area){
+    var d=(S._torre||{})[area]||{pct:0,total:0,hechas:0};
+    var grupos=(typeof _recGrupos==='function') ? _recGrupos(area) : null;
+    if(grupos==='error' || !grupos) grupos=[];
+    var faltan=grupos.reduce(function(s,g){return s+g.items.length;},0);
+    return {
+      titulo: nomCorto(area),
+      filtros:['Todo lo pendiente del apartamento'],
+      kpis:[{n:(d.pct||0)+'%',t:'avance'},{n:faltan,t:'faltan'},
+            {n:grupos.length,t:'contratistas'}],
+      cols:['Actividad','Estado'],
+      area:area,
+      grupos:grupos.map(function(g){
+        return {t:g.q, items:g.items, filas:g.items.map(function(a){
+          return [a.descripcion||'(sin descripción)', _estado(a.estado)];})};
+      })
+    };
   }
 
   function _ctxRecorrido(){
@@ -4856,19 +4891,7 @@ var Reporte = (function(){
         firma:true, quien:g.q
       };
     }
-    var faltan=grupos.reduce(function(s,g){return s+g.items.length;},0);
-    return {
-      titulo: nomCorto(area),
-      filtros:['Todo lo pendiente del apartamento'],
-      kpis:[{n:d.pct+'%',t:'avance'},{n:faltan,t:'faltan'},
-            {n:grupos.length,t:'contratistas'}],
-      cols:['Actividad','Estado'],
-      area:area,
-      grupos:grupos.map(function(g){
-        return {t:g.q, items:g.items, filas:g.items.map(function(a){
-          return [a.descripcion||'(sin descripción)', _estado(a.estado)];})};
-      })
-    };
+    return _ctxApto(area);
   }
 
   function _ctxTorre(){
