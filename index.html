@@ -1456,7 +1456,7 @@ button.hj-cuadro{cursor:pointer;min-height:84px}
 <input type="file" id="bitac-file-input" accept="image/*" style="display:none" onchange="_handleBitacFotoFile(this)">
 
 <script>
-const APP_VERSION='20261214_169';
+const APP_VERSION='20261215_170';
 /* Modulos tapados (fase 1 de simplificacion, sep-2026): el codigo sigue ahi,
    pero no aparecen en ninguna barra ni se pueden abrir. Para devolver uno,
    ponerlo en false y publicar. */
@@ -4650,6 +4650,9 @@ var Reporte = (function(){
         tabla:{cols:['Actividad','Estado'],
                filas:g.items.map(function(a){
                  return [a.descripcion||'(sin descripción)', _estado(a.estado)];})},
+        grupos:[{t:g.q, items:g.items, filas:g.items.map(function(a){
+                 return [a.descripcion||'(sin descripción)', _estado(a.estado)];})}],
+        unaHoja:true, area:area,
         firma:true, quien:g.q
       };
     }
@@ -4660,8 +4663,9 @@ var Reporte = (function(){
       kpis:[{n:d.pct+'%',t:'avance'},{n:faltan,t:'faltan'},
             {n:grupos.length,t:'contratistas'}],
       cols:['Actividad','Estado'],
+      area:area,
       grupos:grupos.map(function(g){
-        return {t:g.q, filas:g.items.map(function(a){
+        return {t:g.q, items:g.items, filas:g.items.map(function(a){
           return [a.descripcion||'(sin descripción)', _estado(a.estado)];})};
       })
     };
@@ -4703,7 +4707,7 @@ var Reporte = (function(){
             {n:orden.length,t:'contratistas'}],
       cols:['Actividad','Ubicación','Estado'],
       grupos:orden.map(function(q){
-        return {t:q, filas:porQuien[q].map(function(a){
+        return {t:q, items:porQuien[q], filas:porQuien[q].map(function(a){
           return [a.descripcion||'(sin descripción)', nomCorto(a.area), _estado(a.estado)];})};
       })
     };
@@ -4730,6 +4734,64 @@ var Reporte = (function(){
   /* ── 2. LA HOJA ────────────────────────────────────────────────
      Un solo armador para todos los reportes. 'resumen' deja fuera el
      detalle linea por linea y sirve para gerencia.                */
+  /* v170 · LA HOJA DE CAMPO
+     Lo que Nilson pidio para darle seguimiento en obra: una ficha por
+     partida, con la foto al lado para que el contratista vea de que se
+     habla, y una casilla para marcar en sitio. Un contratista por hoja:
+     se arranca y se entrega en mano.                                */
+  function _fotosDe(a){
+    try{ return (typeof fotoUrls==='function') ? fotoUrls(a.fotos).slice(0,2) : []; }
+    catch(e){ return []; }
+  }
+  function _notaDe(a){
+    var n=String(a.notas||'').split('|')[0].trim();
+    n=n.replace(/^(Reportado en obra por|Creada y cerrada|Creada|Reportada|Actualizado por)[\s\S]*?\d{1,4}[-\s][a-zA-Z0-9]{1,10}[-\s]\d{2,4}[^.]*\.\s*/,'')
+       .replace(/^Pendiente de entrega\s*—\s*/,'')
+       .replace(/^Seg[uú]n la hoja[^.]*\.\s*/,'');
+    return n.length>210 ? n.slice(0,207)+'…' : n;
+  }
+  function _ficha(a,i){
+    var fs=_fotosDe(a);
+    var nota=_notaDe(a);
+    var marca=[];
+    if(a.prioridad==='alta') marca.push('Prioridad alta');
+    if(a.fecha_fin) marca.push('Para el '+a.fecha_fin);
+    if(a.unidad && a.cantidad_plan) marca.push(a.cantidad_plan+' '+a.unidad);
+    return '<div class="rp-f">'+
+      '<div class="rp-f-chk"></div>'+
+      '<div class="rp-f-txt">'+
+        '<div class="rp-f-n">'+i+'</div>'+
+        '<div class="rp-f-d">'+esc(a.descripcion||'(sin descripción)')+'</div>'+
+        (nota?'<div class="rp-f-nota">'+esc(nota)+'</div>':'')+
+        (marca.length?'<div class="rp-f-mar">'+esc(marca.join(' · '))+'</div>':'')+
+        '<div class="rp-f-ok"><span>Hecho:</span><i></i><span>Revisado por:</span><i></i></div>'+
+      '</div>'+
+      '<div class="rp-f-img">'+
+        (fs.length
+          ? fs.map(function(u){ return '<img src="'+esc(u)+'" alt="">'; }).join('')
+          : '<div class="rp-f-sin">sin foto</div>')+
+      '</div>'+
+    '</div>';
+  }
+  function _hojaObra(c){
+    var gs=(c.grupos||[]).filter(function(g){return (g.items||[]).length;});
+    if(!gs.length) return '<p class="rp-nada">No hay partidas pendientes con estos filtros.</p>';
+    return gs.map(function(g,gi){
+      var h='<div class="rp-obra'+(gi?' rp-corte':'')+'">'+
+        '<div class="rp-obra-cab">'+
+          '<div class="rp-obra-q">'+esc(g.t)+'</div>'+
+          '<div class="rp-obra-n">'+g.items.length+' pendientes'+
+            (c.area?' · '+esc(nomCorto(c.area)):'')+'</div>'+
+        '</div>';
+      g.items.forEach(function(a,i){ h+=_ficha(a,i+1); });
+      h+='<div class="rp-firmas">'+
+           '<div>Recibido — '+esc(g.t)+'</div>'+
+           '<div>Entregado — '+esc((S.user&&S.user.nombre)||'Bridex')+'</div>'+
+         '</div></div>';
+      return h;
+    }).join('');
+  }
+
   function hoja(c, nivel){
     var corto = nivel==='resumen';
     var h='<div class="rp">'+
@@ -4745,6 +4807,13 @@ var Reporte = (function(){
       '<div class="rp-kpis">'+(c.kpis||[]).map(function(k){
         return '<div class="rp-kpi"><b>'+esc(k.n)+'</b><span>'+esc(k.t)+'</span></div>';
       }).join('')+'</div>';
+
+    if(nivel==='obra'){
+      h+=_hojaObra(c);
+      h+='<div class="rp-pie">Hoja de campo generada desde Mecca Agenda. '+
+         'La casilla de la izquierda es para marcar en sitio.</div></div>';
+      return h;
+    }
 
     if(corto){
       if(c.tabla) h+=_tabla(c.tabla.cols,c.tabla.filas);
@@ -4842,8 +4911,35 @@ var Reporte = (function(){
      'font-size:9.5px;color:#5a5f5c}'+
    '.rp-pie{margin-top:18px;padding-top:8px;border-top:1px solid #dcdcd8;'+
      'font-size:8.5px;color:#5a5f5c;line-height:1.5}'+
+   /* v170 · hoja de campo con fotos */
+   '.rp-obra{margin-top:16px}'+
+   '.rp-corte{break-before:page;page-break-before:always;margin-top:0}'+
+   '.rp-obra-cab{display:flex;justify-content:space-between;align-items:baseline;'+
+     'background:#17181a;color:#fff;padding:7px 11px;border-radius:5px 5px 0 0}'+
+   '.rp-obra-q{font-size:14px;font-weight:800;letter-spacing:-.2px}'+
+   '.rp-obra-n{font-size:10px;opacity:.85}'+
+   '.rp-f{display:flex;gap:10px;align-items:flex-start;border:1px solid #dcdcd8;'+
+     'border-top:none;padding:9px 11px;break-inside:avoid;page-break-inside:avoid}'+
+   '.rp-f-chk{flex:0 0 15px;height:15px;border:1.3px solid #17181a;border-radius:3px;'+
+     'margin-top:2px}'+
+   '.rp-f-txt{flex:1;min-width:0;display:flex;flex-direction:column;align-self:stretch}'+
+   '.rp-f-n{font-size:8.5px;color:#9a9f9c;font-weight:700;line-height:1}'+
+   '.rp-f-d{font-size:12.5px;font-weight:700;line-height:1.3;margin:2px 0 0}'+
+   '.rp-f-nota{font-size:10px;color:#5a5f5c;line-height:1.4;margin-top:3px}'+
+   '.rp-f-mar{font-size:9.5px;color:#8a00b8;font-weight:600;margin-top:3px}'+
+   '.rp-f-ok{display:flex;align-items:flex-end;gap:6px;margin-top:auto;padding-top:9px;'+
+     'font-size:8.5px;color:#9a9f9c}'+
+   '.rp-f-ok i{flex:1;border-bottom:1px solid #dcdcd8;height:11px;display:block}'+
+   '.rp-f-img{flex:0 0 auto;display:flex;gap:5px}'+
+   '.rp-f-img img{width:66mm;max-width:66mm;height:auto;max-height:52mm;object-fit:cover;'+
+     'border:1px solid #dcdcd8;border-radius:4px;background:#f0f0ee}'+
+   '.rp-f-img img:nth-child(2){width:32mm;max-width:32mm}'+
+   '.rp-f-sin{width:66mm;height:26mm;border:1px dashed #dcdcd8;border-radius:4px;'+
+     'display:flex;align-items:center;justify-content:center;font-size:9.5px;color:#9a9f9c}'+
    '@media print{body{padding:0}.rp-sec{break-after:avoid}'+
-     '.rp-tabla tr{break-inside:avoid}@page{size:A4;margin:14mm 12mm}}';
+     '.rp-tabla tr{break-inside:avoid}@page{size:A4;margin:14mm 12mm}'+
+     '.rp-f{break-inside:avoid}.rp-obra-cab{-webkit-print-color-adjust:exact;'+
+     'print-color-adjust:exact}}';
 
   function imprimir(c, nivel){
     var w=window.open('','_blank');
@@ -4903,7 +4999,8 @@ function pintarReporte(){
     '<div style="flex:1;overflow-y:auto;padding:13px;background:#0a0b0b">'+
       '<div role="tablist" style="display:flex;gap:5px;background:var(--bg2);border-radius:10px;'+
         'padding:4px;margin-bottom:12px">'+
-        seg('resumen','Resumen')+seg('completo','Completo')+seg('wa','WhatsApp')+
+        seg('resumen','Resumen')+seg('completo','Completo')+
+        seg('obra','Con fotos')+seg('wa','WhatsApp')+
       '</div>'+cuerpo+
     '</div>'+
     '<div style="display:flex;gap:7px;padding:11px 13px calc(11px + var(--sb));'+
