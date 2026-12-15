@@ -1456,7 +1456,7 @@ button.hj-cuadro{cursor:pointer;min-height:84px}
 <input type="file" id="bitac-file-input" accept="image/*" style="display:none" onchange="_handleBitacFotoFile(this)">
 
 <script>
-const APP_VERSION='20261215_176';
+const APP_VERSION='20261215_177';
 /* Modulos tapados (fase 1 de simplificacion, sep-2026): el codigo sigue ahi,
    pero no aparecen en ninguna barra ni se pueden abrir. Para devolver uno,
    ponerlo en false y publicar. */
@@ -4612,6 +4612,25 @@ function _torreOtras(D, caja, fuente){
    Las fotos se bajan de Drive por el proxy (`_fotoPdf`), igual que en
    el resto de los PDF del app.
    ═════════════════════════════════════════════════════════════════ */
+/* v177 · Un cartel que se queda puesto y va contando. El toast de 3 segundos
+   desaparecia y la hoja tarda un minuto: parecia que se habia colgado. */
+function _campoAviso(txt){
+  var el=document.getElementById('campo-aviso');
+  if(!el){
+    el=document.createElement('div'); el.id='campo-aviso';
+    el.style.cssText='position:fixed;left:50%;top:calc(14px + var(--st,0px));'+
+      'transform:translateX(-50%);z-index:4000;background:#17181a;color:#fff;'+
+      'border:1px solid #3a3d3a;border-radius:11px;padding:11px 16px;'+
+      'font-family:var(--font);font-size:13px;font-weight:600;box-shadow:0 8px 28px rgba(0,0,0,.5);'+
+      'max-width:86vw;text-align:center';
+    document.body.appendChild(el);
+  }
+  el.textContent=txt;
+}
+function _campoAvisoFuera(){
+  var el=document.getElementById('campo-aviso'); if(el) el.remove();
+}
+
 async function campoPDF(c){
   if(!window.jspdf || !window.jspdf.jsPDF){
     showToast('El PDF no cargó. Prueba otra vez con señal.','err',4000); return;
@@ -4644,18 +4663,33 @@ async function campoPDF(c){
     (fotoUrls(a.fotos)||[]).slice(0,1).forEach(function(u){ if(urls.indexOf(u)<0) urls.push(u); }); }); });
   var fotos={};
   if(urls.length){
-    showToast('Bajando '+urls.length+' fotos…','info',3000);
     for(var i=0;i<urls.length;i++){
+      _campoAviso('Bajando fotos… '+(i+1)+' de '+urls.length);
       try{
         var dat=await _fotoPdf(urls[i]);
         if(dat && String(dat).indexOf('data:image')===0){
           var im=await new Promise(function(res){ var o=new Image();
             o.onload=function(){res(o);}; o.onerror=function(){res(null);}; o.src=dat; });
-          if(im) fotos[urls[i]]={d:dat, r:im.width/im.height};
+          if(im){
+            /* se achica para que la hoja no pese 2 MB: a 46 mm de ancho no se
+               nota la diferencia y el telefono la abre de una */
+            var chico=dat;
+            try{
+              var mx=560, k=Math.min(mx/im.width, mx/im.height, 1);
+              if(k<1){
+                var cv=document.createElement('canvas');
+                cv.width=Math.round(im.width*k); cv.height=Math.round(im.height*k);
+                cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+                chico=cv.toDataURL('image/jpeg',0.62);
+              }
+            }catch(e){}
+            fotos[urls[i]]={d:chico, r:im.width/im.height};
+          }
         }
       }catch(e){}
     }
   }
+  _campoAviso('Armando el PDF…');
 
   var FW=46, FHMAX=32;   /* la foto: 4,6 cm de ancho */
   var wTxt=CW-FW-9;
@@ -4783,7 +4817,21 @@ async function campoPDF(c){
   }
 
   var nombre='Hoja_de_campo_'+String(c.titulo||'obra').replace(/[^\w-]+/g,'_')+'_'+today()+'.pdf';
-  await _hpEntregar(doc.output('blob'), nombre, c.titulo||'Hoja de campo');
+  var blob=doc.output('blob');
+  _campoAvisoFuera();
+  /* En el telefono y el iPad conviene la hoja de compartir (WhatsApp, Archivos).
+     En la PC esa hoja abre un cuadro de Windows que confunde: ahi se descarga
+     derecho y se avisa donde quedo. */
+  var tactil=false;
+  try{ tactil = window.matchMedia && window.matchMedia('(pointer: coarse)').matches; }catch(e){}
+  if(tactil){
+    await _hpEntregar(blob, nombre, c.titulo||'Hoja de campo');
+  } else {
+    var url=URL.createObjectURL(blob), a=document.createElement('a');
+    a.href=url; a.download=nombre; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); },6000);
+    showToast('Descargado: '+nombre,'ok',6000);
+  }
 }
 function _fechaLargaPDF(){
   var MS=['enero','febrero','marzo','abril','mayo','junio','julio','agosto',
@@ -5327,9 +5375,9 @@ function repImprimir(){
   /* La hoja de campo sale en PDF hecho por el app: Safari del iPad le mete
      encabezados y paginas en blanco a la ventana de imprimir. */
   if(_rep.nivel==='obra'){
-    var b=document.querySelector('#rep-ov button');
-    showToast('Armando el PDF…','info',3000);
+    _campoAviso('Preparando la hoja…');
     campoPDF(_rep.ctx).catch(function(e){
+      try{ _campoAvisoFuera(); }catch(_){}
       showToast('No pude armar el PDF: '+(e&&e.message||e),'err',5000); });
     return;
   }
