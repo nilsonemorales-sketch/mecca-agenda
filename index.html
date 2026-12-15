@@ -1456,7 +1456,7 @@ button.hj-cuadro{cursor:pointer;min-height:84px}
 <input type="file" id="bitac-file-input" accept="image/*" style="display:none" onchange="_handleBitacFotoFile(this)">
 
 <script>
-const APP_VERSION='20261215_175';
+const APP_VERSION='20261215_176';
 /* Modulos tapados (fase 1 de simplificacion, sep-2026): el codigo sigue ahi,
    pero no aparecen en ninguna barra ni se pueden abrir. Para devolver uno,
    ponerlo en false y publicar. */
@@ -4836,6 +4836,10 @@ var Reporte = (function(){
 
   function _aptoEnPantalla(){
     try{
+      /* v176 · La pantalla de Terreno — por donde se entra al apartamento
+         desde Obra — guarda el sitio en S.trCtx, no en S.aptoSel. Sin esto
+         el boton sacaba las 652 del edificio estando parado en el 2A. */
+      if(S.trCtx && S.trCtx.t==='apto' && S.trCtx.v) return S.trCtx.v;
       if(S.aptoSel) return S.aptoSel;
       if(S.torreSel) return S.torreSel;
       var u=((S.actFiltroAvanzado||{}).ubicaciones)||[];
