@@ -1456,7 +1456,7 @@ button.hj-cuadro{cursor:pointer;min-height:84px}
 <input type="file" id="bitac-file-input" accept="image/*" style="display:none" onchange="_handleBitacFotoFile(this)">
 
 <script>
-const APP_VERSION='20261215_172';
+const APP_VERSION='20261215_174';
 /* Modulos tapados (fase 1 de simplificacion, sep-2026): el codigo sigue ahi,
    pero no aparecen en ninguna barra ni se pueden abrir. Para devolver uno,
    ponerlo en false y publicar. */
@@ -4599,6 +4599,206 @@ function _torreOtras(D, caja, fuente){
     }).join('')+'</div>';
 }
 
+
+/* ═════════════════════════════════════════════════════════════════
+   LA HOJA DE CAMPO EN PDF (v174)
+
+   Safari del iPad le mete su encabezado, su pie y paginas en blanco a
+   todo lo que sale por la ventana de imprimir — ya paso con las hojas
+   para pegar y por eso aquellas se hacen con jsPDF. Esta hace lo mismo:
+   el papel lo dibuja el app, no el navegador, y se entrega por la hoja
+   de compartir (WhatsApp, Archivos, Imprimir).
+
+   Las fotos se bajan de Drive por el proxy (`_fotoPdf`), igual que en
+   el resto de los PDF del app.
+   ═════════════════════════════════════════════════════════════════ */
+async function campoPDF(c){
+  if(!window.jspdf || !window.jspdf.jsPDF){
+    showToast('El PDF no cargó. Prueba otra vez con señal.','err',4000); return;
+  }
+  var gs=(c.grupos||[]).filter(function(g){ return (g.items||[]).length; });
+  if(!gs.length){ showToast('No hay nada pendiente que imprimir','warn'); return; }
+
+  var T=_hpPdfTxt;
+  var doc=new window.jspdf.jsPDF({unit:'mm',format:'letter',orientation:'portrait'});
+  var W=215.9, H=279.4, M=12, CW=W-2*M, FONDO=H-14;
+  var GRI=[122,128,122], TIN=[23,24,26], MOR=[131,48,136];
+  var col=function(x){ doc.setTextColor(x[0],x[1],x[2]); };
+  var y=M;
+
+  function qr(texto,x,qy,s){
+    var Q=(typeof _qrMatriz==='function') ? _qrMatriz(texto) : null; if(!Q) return;
+    var n=Q.length, mod=s/(n+4);
+    doc.setFillColor(255,255,255); doc.rect(x,qy,s,s,'F'); doc.setFillColor(0,0,0);
+    for(var r=0;r<n;r++){ var c0=-1;
+      for(var cc=0;cc<=n;cc++){ var on=cc<n&&Q[r][cc];
+        if(on&&c0<0) c0=cc;
+        else if(!on&&c0>=0){ doc.rect(x+(c0+2)*mod, qy+(r+2)*mod, (cc-c0)*mod+0.01, mod+0.01,'F'); c0=-1; } } }
+  }
+  function raya(x1,yy,x2){ doc.setDrawColor(205,208,205); doc.setLineWidth(0.25); doc.line(x1,yy,x2,yy); }
+  function casilla(x,yy){ doc.setDrawColor(40,40,40); doc.setLineWidth(0.4); doc.rect(x,yy,4,4,'S'); }
+
+  /* ── las fotos, una sola vez cada una ── */
+  var urls=[];
+  gs.forEach(function(g){ g.items.forEach(function(a){
+    (fotoUrls(a.fotos)||[]).slice(0,1).forEach(function(u){ if(urls.indexOf(u)<0) urls.push(u); }); }); });
+  var fotos={};
+  if(urls.length){
+    showToast('Bajando '+urls.length+' fotos…','info',3000);
+    for(var i=0;i<urls.length;i++){
+      try{
+        var dat=await _fotoPdf(urls[i]);
+        if(dat && String(dat).indexOf('data:image')===0){
+          var im=await new Promise(function(res){ var o=new Image();
+            o.onload=function(){res(o);}; o.onerror=function(){res(null);}; o.src=dat; });
+          if(im) fotos[urls[i]]={d:dat, r:im.width/im.height};
+        }
+      }catch(e){}
+    }
+  }
+
+  var FW=46, FHMAX=32;   /* la foto: 4,6 cm de ancho */
+  var wTxt=CW-FW-9;
+
+  function cabeceraDoc(){
+    doc.setFont('helvetica','bold'); doc.setFontSize(13); col(TIN);
+    doc.text(T('BRIDEX COMERCIAL S.R.L.'), M, y+4);
+    doc.setFont('helvetica','normal'); doc.setFontSize(8); col(GRI);
+    doc.text(T('Mecca Residence · Santiago, R.D.'), M, y+8.6);
+    doc.setFontSize(8);
+    doc.text(T(_fechaLargaPDF()), M+CW, y+4, {align:'right'});
+    doc.setDrawColor(23,24,26); doc.setLineWidth(0.7); doc.line(M, y+11, M+CW, y+11);
+    y+=16;
+    doc.setFont('helvetica','bold'); doc.setFontSize(17); col(TIN);
+    doc.text(T(c.titulo||'Hoja de campo'), M, y+2);
+    y+=7;
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5); col(GRI);
+    doc.text(T((c.filtros||[]).join(' · ')), M, y);
+    y+=7;
+  }
+  function franja(g, sigue){
+    var h=22;
+    if(y+h+28>FONDO){ doc.addPage(); y=M; }
+    doc.setFillColor(TIN[0],TIN[1],TIN[2]); doc.rect(M,y,CW,h,'F');
+    doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(255,255,255);
+    doc.text(T(g.t+(sigue?' (sigue)':'')), M+4, y+9, {maxWidth:CW-40});
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5);
+    doc.text(T(g.items.length+' pendientes'+(c.area?' · '+c.area.split('—').pop().trim():'')), M+4, y+15);
+    var txt='MECCA:'+(c.area||'')+'|'+g.t;
+    if(c.area){
+      qr(txt, M+CW-h+1.5, y+1.5, h-3);
+      doc.setFontSize(6.5); doc.setTextColor(210,210,210);
+      doc.text(T('Escanéelo con la app:'), M+CW-h-2, y+9, {align:'right'});
+      doc.text(T('abre esta lista'), M+CW-h-2, y+12.5, {align:'right'});
+    }
+    y+=h;
+  }
+  function partida(a, num){
+    var f=(fotoUrls(a.fotos)||[])[0];
+    var F=f?fotos[f]:null;
+    var fh=F?Math.min(FHMAX, FW/F.r):0;
+    doc.setFont('helvetica','bold'); doc.setFontSize(9.5);
+    var des=doc.splitTextToSize(T(a.descripcion||'(sin descripción)'), wTxt-7);
+    var nota=_notaPDF(a);
+    doc.setFont('helvetica','normal'); doc.setFontSize(7.5);
+    var nl=nota?doc.splitTextToSize(T(nota), wTxt-7).slice(0,2):[];
+    var hTxt=3.5+des.length*4+ (nl.length?nl.length*3.3+1:0) +11+5;
+    var h=Math.max(hTxt, (F?fh:10)+4, 19);
+    if(y+h>FONDO){ doc.addPage(); y=M; }
+    doc.setDrawColor(216,219,216); doc.setLineWidth(0.25);
+    doc.rect(M, y, CW, h, 'S');
+    casilla(M+2.5, y+3);
+    doc.setFontSize(6.5); col(GRI); doc.text(String(num), M+3.2, y+10.4);
+    var xt=M+8.5;
+    doc.setFont('helvetica','bold'); doc.setFontSize(9.5); col(TIN);
+    doc.text(des, xt, y+5.6);
+    var yy=y+5.6+des.length*4;
+    if(nl.length){ doc.setFont('helvetica','normal'); doc.setFontSize(7.5); col(GRI);
+      doc.text(nl, xt, yy); yy+=nl.length*3.3; }
+    /* dos renglones de notas */
+    doc.setFontSize(6.5); col(GRI);
+    doc.text('Notas', xt, yy+3.6);
+    raya(xt+9, yy+4, xt+wTxt-9);
+    raya(xt, yy+8.4, xt+wTxt-9);
+    /* hecho / revisado */
+    var yb=y+h-3;
+    doc.setFontSize(6.5); col(GRI);
+    doc.text('Hecho:', xt, yb);
+    raya(xt+10, yb+0.6, xt+wTxt*0.45);
+    doc.text('Revisado por:', xt+wTxt*0.48, yb);
+    raya(xt+wTxt*0.48+18, yb+0.6, xt+wTxt-9);
+    /* la foto */
+    var xf=M+CW-FW-3;
+    if(F){ try{ doc.addImage(F.d,'JPEG', xf, y+2, FW, fh); }catch(e){} }
+    else {
+      doc.setDrawColor(205,208,205); doc.setLineWidth(0.25);
+      doc.setLineDashPattern([1,1],0); doc.rect(xf, y+2, FW, 14,'S'); doc.setLineDashPattern([],0);
+      doc.setFontSize(7); col(GRI); doc.text('sin foto', xf+FW/2, y+10, {align:'center'});
+    }
+    y+=h;
+  }
+  function nuevas(desde){
+    var h=10+6*5.5;
+    if(y+h>FONDO){ doc.addPage(); y=M; }
+    doc.setDrawColor(216,219,216); doc.setLineWidth(0.25); doc.rect(M,y,CW,h,'S');
+    doc.setFont('helvetica','bold'); doc.setFontSize(7); col(MOR);
+    doc.text(T('ACTIVIDADES NUEVAS'), M+4, y+5.5);
+    doc.setFont('helvetica','normal'); col(GRI);
+    doc.text(T('— anótelas aquí y el ingeniero las pasa al app'), M+36, y+5.5);
+    for(var i=0;i<6;i++){
+      var yy=y+11+i*5.5;
+      doc.setFontSize(6.5); col(GRI); doc.text(String(desde+i+1), M+4, yy);
+      raya(M+9, yy+0.6, M+CW-4);
+    }
+    y+=h;
+  }
+  function firmas(quien){
+    var h=16;
+    if(y+h>FONDO){ doc.addPage(); y=M; }
+    y+=7;
+    doc.setDrawColor(40,40,40); doc.setLineWidth(0.3);
+    doc.line(M, y, M+CW/2-6, y); doc.line(M+CW/2+6, y, M+CW, y);
+    doc.setFont('helvetica','normal'); doc.setFontSize(7.5); col(GRI);
+    doc.text(T('Recibido — '+quien), M, y+4);
+    doc.text(T('Entregado — '+((S.user&&S.user.nombre)||'Bridex')), M+CW/2+6, y+4);
+    y+=9;
+  }
+
+  cabeceraDoc();
+  gs.forEach(function(g, gi){
+    if(gi){ doc.addPage(); y=M; }
+    franja(g, false);
+    g.items.forEach(function(a,i){ partida(a, i+1); });
+    nuevas(g.items.length);
+    firmas(g.t);
+  });
+
+  /* numeracion al pie */
+  var tot=doc.internal.getNumberOfPages();
+  for(var pg=1; pg<=tot; pg++){
+    doc.setPage(pg);
+    doc.setFont('helvetica','normal'); doc.setFontSize(7); col(GRI);
+    doc.text(T('Bridex Comercial S.R.L. — Mecca Residence'), M, H-8);
+    doc.text('Pág. '+pg+' de '+tot, M+CW, H-8, {align:'right'});
+  }
+
+  var nombre='Hoja_de_campo_'+String(c.titulo||'obra').replace(/[^\w-]+/g,'_')+'_'+today()+'.pdf';
+  await _hpEntregar(doc.output('blob'), nombre, c.titulo||'Hoja de campo');
+}
+function _fechaLargaPDF(){
+  var MS=['enero','febrero','marzo','abril','mayo','junio','julio','agosto',
+          'septiembre','octubre','noviembre','diciembre'];
+  var d=new Date();
+  return d.getDate()+' de '+MS[d.getMonth()]+' de '+d.getFullYear();
+}
+function _notaPDF(a){
+  var n=String(a.notas||'').split('|')[0].trim();
+  n=n.replace(/^(Reportado en obra por|Creada y cerrada|Creada|Reportada|Actualizado por)[\s\S]*?\d{1,4}[-\s][a-zA-Z0-9]{1,10}[-\s]\d{2,4}[^.]*\.\s*/,'')
+     .replace(/^Pendiente de entrega\s*—\s*/,'')
+     .replace(/^Seg[uú]n la hoja[^.]*\.\s*/,'');
+  return n.length>150 ? n.slice(0,147)+'…' : n;
+}
+
 /* ═════════════════════════════════════════════════════════════════
    EL MOTOR DE REPORTES
 
@@ -4929,9 +5129,9 @@ var Reporte = (function(){
    '.rp-obra{font-size:10.5px;color:#5a5f5c}'+
    '.rp-fecha{font-size:10px;color:#5a5f5c;text-align:right;line-height:1.5}'+
    '.rp-fecha span{color:#8a00b8;font-weight:600}'+
-   '.rp-tit{font-size:20px;font-weight:800;letter-spacing:-.5px;margin:15px 0 3px}'+
+   '.rp-tit{font-size:18px;font-weight:800;letter-spacing:-.5px;margin:11px 0 3px}'+
    '.rp-filtros{font-size:10.5px;color:#5a5f5c;margin:0 0 14px}'+
-   '.rp-kpis{display:flex;gap:10px;margin-bottom:16px}'+
+   '.rp-kpis{display:flex;gap:10px;margin-bottom:10px}'+
    '.rp-kpi{flex:1;border:1px solid #dcdcd8;border-radius:7px;padding:9px 11px}'+
    '.rp-kpi b{display:block;font-size:20px;font-weight:800;letter-spacing:-.6px;'+
      'line-height:1;font-variant-numeric:tabular-nums}'+
@@ -4946,13 +5146,13 @@ var Reporte = (function(){
    '.rp-tabla td{padding:6px 7px 6px 0;border-top:1px solid #dcdcd8;vertical-align:top}'+
    '.rp-tabla tbody tr:nth-child(even){background:#f6f6f4}'+
    '.rp-nada{font-size:11px;color:#5a5f5c}'+
-   '.rp-firmas{display:flex;gap:26px;margin-top:34px}'+
+   '.rp-firmas{display:flex;gap:26px;margin-top:20px}'+
    '.rp-firmas div{flex:1;border-top:1px solid #17181a;padding-top:5px;'+
      'font-size:9.5px;color:#5a5f5c}'+
    '.rp-pie{margin-top:18px;padding-top:8px;border-top:1px solid #dcdcd8;'+
      'font-size:8.5px;color:#5a5f5c;line-height:1.5}'+
    /* v170 · hoja de campo con fotos */
-   '.rp-obra{margin-top:16px}'+
+   '.rp-obra{margin-top:12px}'+
    '.rp-corte{break-before:page;page-break-before:always;margin-top:0}'+
    '.rp-obra-cab{display:flex;justify-content:space-between;align-items:center;gap:10px;'+
      'background:#17181a;color:#fff;padding:8px 11px;border-radius:5px 5px 0 0}'+
@@ -4963,36 +5163,36 @@ var Reporte = (function(){
    '.rp-obra-qr svg{width:21mm;height:21mm;display:block;background:#fff;'+
      'padding:1.2mm;border-radius:3px;order:2}'+
    '.rp-obra-qr span{font-size:7.5px;opacity:.8;line-height:1.3;order:1}'+
-   '.rp-nuevas{border:1px solid #dcdcd8;border-top:none;padding:9px 11px 11px;'+
+   '.rp-nuevas{border:1px solid #dcdcd8;border-top:none;padding:7px 9px 8px;'+
      'break-inside:avoid;page-break-inside:avoid}'+
    '.rp-nuevas-t{font-size:9px;font-weight:700;text-transform:uppercase;'+
      'letter-spacing:.6px;color:#8a00b8;margin-bottom:7px}'+
    '.rp-nuevas-t span{font-weight:600;text-transform:none;letter-spacing:0;color:#9a9f9c}'+
-   '.rp-nv{display:flex;align-items:flex-end;gap:7px;margin-bottom:6px}'+
+   '.rp-nv{display:flex;align-items:flex-end;gap:7px;margin-bottom:4px}'+
    '.rp-nv b{font-size:8.5px;color:#9a9f9c;font-weight:700;flex:0 0 13px}'+
-   '.rp-nv i{flex:1;border-bottom:1px solid #dcdcd8;height:14px;display:block}'+
-   '.rp-f{display:flex;gap:10px;align-items:flex-start;border:1px solid #dcdcd8;'+
-     'border-top:none;padding:9px 11px;break-inside:avoid;page-break-inside:avoid}'+
+   '.rp-nv i{flex:1;border-bottom:1px solid #dcdcd8;height:12px;display:block}'+
+   '.rp-f{display:flex;gap:9px;align-items:flex-start;border:1px solid #dcdcd8;'+
+     'border-top:none;padding:6px 9px;break-inside:avoid;page-break-inside:avoid}'+
    '.rp-f-chk{flex:0 0 15px;height:15px;border:1.3px solid #17181a;border-radius:3px;'+
      'margin-top:2px}'+
-   '.rp-f-notas{display:flex;align-items:flex-end;flex-wrap:wrap;gap:5px;margin-top:9px}'+
-   '.rp-f-notas span{font-size:8.5px;color:#9a9f9c;flex:0 0 auto}'+
-   '.rp-f-notas i{flex:1 0 100%;border-bottom:1px solid #dcdcd8;height:13px;display:block}'+
+   '.rp-f-notas{display:flex;align-items:flex-end;flex-wrap:wrap;gap:5px;margin-top:5px}'+
+   '.rp-f-notas span{font-size:8px;color:#9a9f9c;flex:0 0 auto}'+
+   '.rp-f-notas i{flex:1 0 100%;border-bottom:1px solid #dcdcd8;height:11px;display:block}'+
    '.rp-f-notas i:first-of-type{flex:1 0 auto;min-width:60%}'+
    '.rp-f-txt{flex:1;min-width:0;display:flex;flex-direction:column;align-self:stretch}'+
    '.rp-f-n{font-size:8.5px;color:#9a9f9c;font-weight:700;line-height:1}'+
-   '.rp-f-d{font-size:12.5px;font-weight:700;line-height:1.3;margin:2px 0 0}'+
-   '.rp-f-nota{font-size:10px;color:#5a5f5c;line-height:1.4;margin-top:3px}'+
+   '.rp-f-d{font-size:11.5px;font-weight:700;line-height:1.25;margin:1px 0 0}'+
+   '.rp-f-nota{font-size:9px;color:#5a5f5c;line-height:1.35;margin-top:2px}'+
    '.rp-f-mar{font-size:9.5px;color:#8a00b8;font-weight:600;margin-top:3px}'+
-   '.rp-f-ok{display:flex;align-items:flex-end;gap:6px;margin-top:auto;padding-top:9px;'+
-     'font-size:8.5px;color:#9a9f9c}'+
-   '.rp-f-ok i{flex:1;border-bottom:1px solid #dcdcd8;height:11px;display:block}'+
+   '.rp-f-ok{display:flex;align-items:flex-end;gap:6px;margin-top:auto;padding-top:5px;'+
+     'font-size:8px;color:#9a9f9c}'+
+   '.rp-f-ok i{flex:1;border-bottom:1px solid #dcdcd8;height:9px;display:block}'+
    '.rp-f-img{flex:0 0 auto;display:flex;gap:5px}'+
-   '.rp-f-img img{width:66mm;max-width:66mm;height:auto;max-height:52mm;object-fit:cover;'+
+   '.rp-f-img img{width:46mm;max-width:46mm;height:auto;max-height:32mm;object-fit:cover;'+
      'border:1px solid #dcdcd8;border-radius:4px;background:#f0f0ee}'+
-   '.rp-f-img img:nth-child(2){width:32mm;max-width:32mm}'+
-   '.rp-f-sin{width:66mm;height:26mm;border:1px dashed #dcdcd8;border-radius:4px;'+
-     'display:flex;align-items:center;justify-content:center;font-size:9.5px;color:#9a9f9c}'+
+   '.rp-f-img img:nth-child(2){width:22mm;max-width:22mm}'+
+   '.rp-f-sin{width:46mm;height:16mm;border:1px dashed #dcdcd8;border-radius:4px;'+
+     'display:flex;align-items:center;justify-content:center;font-size:8.5px;color:#9a9f9c}'+
    '@media print{body{padding:0}.rp-sec{break-after:avoid}'+
      '.rp-tabla tr{break-inside:avoid}@page{size:A4;margin:14mm 12mm}'+
      '.rp-f{break-inside:avoid}.rp-nuevas{break-inside:avoid}'+
@@ -5095,7 +5295,19 @@ function pintarReporte(){
   }
 }
 
-function repImprimir(){ if(_rep.ctx) Reporte.imprimir(_rep.ctx,_rep.nivel); }
+function repImprimir(){
+  if(!_rep.ctx) return;
+  /* La hoja de campo sale en PDF hecho por el app: Safari del iPad le mete
+     encabezados y paginas en blanco a la ventana de imprimir. */
+  if(_rep.nivel==='obra'){
+    var b=document.querySelector('#rep-ov button');
+    showToast('Armando el PDF…','info',3000);
+    campoPDF(_rep.ctx).catch(function(e){
+      showToast('No pude armar el PDF: '+(e&&e.message||e),'err',5000); });
+    return;
+  }
+  Reporte.imprimir(_rep.ctx,_rep.nivel);
+}
 
 function repWhatsApp(){
   if(!_rep.ctx) return;
